@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Start three isolated, local-only staging apps from prevalidated source revisions.
-# No production data, cloud credentials, external integrations, DNS or web firewall.
+# No production data, cloud credentials, external integrations, DNS or public ports.
+# Readiness is verified inside each container; an internal Docker network is not a public preview.
 set -Eeuo pipefail
 umask 077
 readonly ROOT=/opt/entropia/staging/pilot
@@ -15,11 +16,14 @@ flock -n 9 || { echo "Another pilot run is in progress." >&2; exit 1; }
 
 secret() { openssl rand -hex 32; }
 wait_http() {
-  local url="$1"
+  local container="$1" path="$2" status
   for ((i=0; i<100; i++)); do
-    if [[ "$(curl --silent --max-time 4 --output /dev/null --write-out '%{http_code}' "$url" || true)" == 200 ]]; then return 0; fi
+    status="$(docker exec "$container" node -e 'fetch("http://127.0.0.1:3000"+process.argv[1],{signal:AbortSignal.timeout(3500)}).then(r=>console.log(r.status)).catch(()=>console.log("unreachable"))' "$path" 2>/dev/null || true)"
+    if [[ "$status" == 200 ]]; then return 0; fi
     sleep 3
   done
+  echo "Readiness failed inside $container: ${status:-unreachable}" >&2
+  docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container" >&2 || true
   return 1
 }
 owned_container() {
@@ -119,10 +123,10 @@ start_app() (
     docker start "$app" >/dev/null
   else
     docker run -d --name "$app" --label "$LABEL=$name" --network "$net" --restart unless-stopped --init \
-      --memory 1400m --env-file "$dir/app.env" --publish "127.0.0.1:$port:3000" \
+      --memory 1400m --env-file "$dir/app.env" \
       --log-opt max-size=10m --log-opt max-file=3 "$image" >/dev/null
   fi
-  wait_http "http://127.0.0.1:$port$ready"
+  wait_http "$app" "$ready"
   echo "PASS: $name isolated database readiness"
 )
 # Sequential builds reduce memory pressure on the 8GB host. Stop at the first failure.
