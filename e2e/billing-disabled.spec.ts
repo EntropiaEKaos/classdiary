@@ -1,10 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { createSaasCheckout } from "../src/lib/saas-checkout";
 import { reconcileBillingSubscription } from "../src/lib/billing-reconciliation";
-import { POST as webhook } from "../src/app/api/billing/webhook/route";
-import { POST as bootstrap } from "../src/app/api/bootstrap/route";
+import { isBootstrapDisabled } from "../src/lib/production-mode";
 
-test("disabled production rejects external payment and bootstrap before data access", async () => {
+test("disabled production rejects online payment before data access", async () => {
   const before = { ...process.env };
   try {
     process.env.BILLING_PROVIDER = "disabled";
@@ -20,16 +19,17 @@ test("disabled production rejects external payment and bootstrap before data acc
     })).rejects.toThrow("Cobranças online temporariamente desativadas");
     await expect(reconcileBillingSubscription("not-a-real-organization"))
       .rejects.toThrow("Cobranças online temporariamente desativadas");
-    expect((await webhook(new Request("https://example.invalid/api/billing/webhook", {
-      method: "POST", body: "{}",
-    }))).status).toBe(503);
-    expect((await bootstrap(new Request("https://example.invalid/api/bootstrap", {
-      method: "POST", body: "{}",
-    }))).status).toBe(503);
+    expect(isBootstrapDisabled()).toBe(true);
   } finally {
     for (const key of ["BILLING_PROVIDER", "ADMIN_BOOTSTRAP_DISABLED", "ADMIN_BOOTSTRAP_TOKEN"]) {
       if (before[key] === undefined) delete process.env[key];
       else process.env[key] = before[key];
     }
   }
+});
+
+test("unconfigured webhook and bootstrap endpoints reject HTTP requests", async ({ request }) => {
+  test.skip(!process.env.E2E_BASE_URL, "requires isolated application HTTP server");
+  expect((await request.post("/api/billing/webhook", { data: {} })).status()).toBe(503);
+  expect((await request.post("/api/bootstrap", { data: {} })).status()).toBe(503);
 });
