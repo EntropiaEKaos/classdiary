@@ -1,0 +1,507 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Staging image registry and scoped GitHub federation for FORGED, Moriah and EduSync; no compute or production deployment.",
+  "Metadata": {
+    "AWSToolsMetrics": {
+      "AWSAgentToolkit": "aws-cloudformation@3"
+    },
+    "com.aws.cloudformation.Context": {
+      "arch": "Single account-wide GitHub OIDC provider; separate write role and immutable private repository per app",
+      "must": [
+        "No long-lived AWS keys in CI",
+        "No production server, DNS or database modification",
+        "Deploy only after review"
+      ],
+      "ref": [
+        {
+          "at": "deploy/aws/cloudformation/README.md",
+          "has": "rollout and security constraints"
+        }
+      ]
+    }
+  },
+  "Parameters": {
+    "RegistryPrefix": {
+      "Type": "String",
+      "Default": "entropia-staging",
+      "AllowedPattern": "^[a-z][a-z0-9-]{2,32}$",
+      "Description": "Lowercase namespace for the isolated ECR repositories"
+    },
+    "CreateGitHubProvider": {
+      "Type": "String",
+      "AllowedValues": [
+        "true",
+        "false"
+      ],
+      "Default": "true",
+      "Description": "Set false only if the AWS account already has the GitHub OIDC provider"
+    }
+  },
+  "Conditions": {
+    "CreateProvider": {
+      "Fn::Equals": [
+        {
+          "Ref": "CreateGitHubProvider"
+        },
+        "true"
+      ]
+    }
+  },
+  "Resources": {
+    "GitHubProvider": {
+      "Type": "AWS::IAM::OIDCProvider",
+      "Condition": "CreateProvider",
+      "Metadata": {
+        "com.aws.cloudformation.Context": {
+          "why": "Federation issues short-lived AWS credentials to trusted workflows",
+          "must": [
+            "Trust GitHub token issuer and STS audience only"
+          ]
+        }
+      },
+      "Properties": {
+        "Url": "https://token.actions.githubusercontent.com",
+        "ClientIdList": [
+          "sts.amazonaws.com"
+        ]
+      }
+    },
+    "ForgedRepository": {
+      "Type": "AWS::ECR::Repository",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Metadata": {
+        "com.aws.cloudformation.Context": {
+          "why": "Private commit-addressed image artifacts for staging and rollback",
+          "must": [
+            "Immutable tag per commit; retain registry and tagged rollback artifacts",
+            "Enable scan on push"
+          ]
+        }
+      },
+      "Properties": {
+        "RepositoryName": {
+          "Fn::Sub": "${RegistryPrefix}/forged"
+        },
+        "ImageTagMutability": "IMMUTABLE",
+        "ImageScanningConfiguration": {
+          "ScanOnPush": true
+        },
+        "EncryptionConfiguration": {
+          "EncryptionType": "AES256"
+        },
+        "LifecyclePolicy": {
+          "LifecyclePolicyText": "{\"rules\":[{\"rulePriority\":1,\"description\":\"Remove only old untagged images\",\"selection\":{\"tagStatus\":\"untagged\",\"countType\":\"sinceImagePushed\",\"countUnit\":\"days\",\"countNumber\":14},\"action\":{\"type\":\"expire\"}}]}"
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "forged"
+          },
+          {
+            "Key": "Environment",
+            "Value": "staging"
+          }
+        ]
+      }
+    },
+    "ForgedPublisherRole": {
+      "Type": "AWS::IAM::Role",
+      "Metadata": {
+        "com.aws.cloudformation.Context": {
+          "why": "Separate least-privilege image publisher; cannot administer AWS or deploy infrastructure",
+          "must": [
+            "Exact GitHub repository/main subject only",
+            "Push and describe only its own repository"
+          ]
+        }
+      },
+      "Properties": {
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Federated": {
+                  "Fn::If": [
+                    "CreateProvider",
+                    {
+                      "Ref": "GitHubProvider"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+                    }
+                  ]
+                }
+              },
+              "Action": "sts:AssumeRoleWithWebIdentity",
+              "Condition": {
+                "StringEquals": {
+                  "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                  "token.actions.githubusercontent.com:sub": "repo:EntropiaEKaos/RuneForgedTCG:ref:refs/heads/main"
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "PublishOwnImages",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:GetAuthorizationToken"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability",
+                    "ecr:BatchGetImage",
+                    "ecr:CompleteLayerUpload",
+                    "ecr:DescribeImages",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:InitiateLayerUpload",
+                    "ecr:PutImage",
+                    "ecr:UploadLayerPart",
+                    "ecr:DescribeImageScanFindings"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "ForgedRepository",
+                      "Arn"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "forged"
+          },
+          {
+            "Key": "Environment",
+            "Value": "staging"
+          }
+        ]
+      }
+    },
+    "MoriahRepository": {
+      "Type": "AWS::ECR::Repository",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Metadata": {
+        "com.aws.cloudformation.Context": {
+          "why": "Private commit-addressed image artifacts for staging and rollback",
+          "must": [
+            "Immutable tag per commit; retain registry and tagged rollback artifacts",
+            "Enable scan on push"
+          ]
+        }
+      },
+      "Properties": {
+        "RepositoryName": {
+          "Fn::Sub": "${RegistryPrefix}/moriah"
+        },
+        "ImageTagMutability": "IMMUTABLE",
+        "ImageScanningConfiguration": {
+          "ScanOnPush": true
+        },
+        "EncryptionConfiguration": {
+          "EncryptionType": "AES256"
+        },
+        "LifecyclePolicy": {
+          "LifecyclePolicyText": "{\"rules\":[{\"rulePriority\":1,\"description\":\"Remove only old untagged images\",\"selection\":{\"tagStatus\":\"untagged\",\"countType\":\"sinceImagePushed\",\"countUnit\":\"days\",\"countNumber\":14},\"action\":{\"type\":\"expire\"}}]}"
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "moriah"
+          },
+          {
+            "Key": "Environment",
+            "Value": "staging"
+          }
+        ]
+      }
+    },
+    "MoriahPublisherRole": {
+      "Type": "AWS::IAM::Role",
+      "Metadata": {
+        "com.aws.cloudformation.Context": {
+          "why": "Separate least-privilege image publisher; cannot administer AWS or deploy infrastructure",
+          "must": [
+            "Exact GitHub repository/main subject only",
+            "Push and describe only its own repository"
+          ]
+        }
+      },
+      "Properties": {
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Federated": {
+                  "Fn::If": [
+                    "CreateProvider",
+                    {
+                      "Ref": "GitHubProvider"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+                    }
+                  ]
+                }
+              },
+              "Action": "sts:AssumeRoleWithWebIdentity",
+              "Condition": {
+                "StringEquals": {
+                  "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                  "token.actions.githubusercontent.com:sub": "repo:EntropiaEKaos/SiteNovoMoriah:ref:refs/heads/main"
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "PublishOwnImages",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:GetAuthorizationToken"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability",
+                    "ecr:BatchGetImage",
+                    "ecr:CompleteLayerUpload",
+                    "ecr:DescribeImages",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:InitiateLayerUpload",
+                    "ecr:PutImage",
+                    "ecr:UploadLayerPart",
+                    "ecr:DescribeImageScanFindings"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "MoriahRepository",
+                      "Arn"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "moriah"
+          },
+          {
+            "Key": "Environment",
+            "Value": "staging"
+          }
+        ]
+      }
+    },
+    "EduSyncRepository": {
+      "Type": "AWS::ECR::Repository",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Metadata": {
+        "com.aws.cloudformation.Context": {
+          "why": "Private commit-addressed image artifacts for staging and rollback",
+          "must": [
+            "Immutable tag per commit; retain registry and tagged rollback artifacts",
+            "Enable scan on push"
+          ]
+        }
+      },
+      "Properties": {
+        "RepositoryName": {
+          "Fn::Sub": "${RegistryPrefix}/edusync"
+        },
+        "ImageTagMutability": "IMMUTABLE",
+        "ImageScanningConfiguration": {
+          "ScanOnPush": true
+        },
+        "EncryptionConfiguration": {
+          "EncryptionType": "AES256"
+        },
+        "LifecyclePolicy": {
+          "LifecyclePolicyText": "{\"rules\":[{\"rulePriority\":1,\"description\":\"Remove only old untagged images\",\"selection\":{\"tagStatus\":\"untagged\",\"countType\":\"sinceImagePushed\",\"countUnit\":\"days\",\"countNumber\":14},\"action\":{\"type\":\"expire\"}}]}"
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "edusync"
+          },
+          {
+            "Key": "Environment",
+            "Value": "staging"
+          }
+        ]
+      }
+    },
+    "EduSyncPublisherRole": {
+      "Type": "AWS::IAM::Role",
+      "Metadata": {
+        "com.aws.cloudformation.Context": {
+          "why": "Separate least-privilege image publisher; cannot administer AWS or deploy infrastructure",
+          "must": [
+            "Exact GitHub repository/main subject only",
+            "Push and describe only its own repository"
+          ]
+        }
+      },
+      "Properties": {
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Federated": {
+                  "Fn::If": [
+                    "CreateProvider",
+                    {
+                      "Ref": "GitHubProvider"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+                    }
+                  ]
+                }
+              },
+              "Action": "sts:AssumeRoleWithWebIdentity",
+              "Condition": {
+                "StringEquals": {
+                  "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                  "token.actions.githubusercontent.com:sub": "repo:EntropiaEKaos/classdiary:ref:refs/heads/main"
+                }
+              }
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "PublishOwnImages",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:GetAuthorizationToken"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchCheckLayerAvailability",
+                    "ecr:BatchGetImage",
+                    "ecr:CompleteLayerUpload",
+                    "ecr:DescribeImages",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:InitiateLayerUpload",
+                    "ecr:PutImage",
+                    "ecr:UploadLayerPart",
+                    "ecr:DescribeImageScanFindings"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "EduSyncRepository",
+                      "Arn"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "edusync"
+          },
+          {
+            "Key": "Environment",
+            "Value": "staging"
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "ForgedRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ForgedPublisherRole",
+          "Arn"
+        ]
+      }
+    },
+    "ForgedRepositoryUri": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ForgedRepository",
+          "RepositoryUri"
+        ]
+      }
+    },
+    "MoriahRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "MoriahPublisherRole",
+          "Arn"
+        ]
+      }
+    },
+    "MoriahRepositoryUri": {
+      "Value": {
+        "Fn::GetAtt": [
+          "MoriahRepository",
+          "RepositoryUri"
+        ]
+      }
+    },
+    "EduSyncRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "EduSyncPublisherRole",
+          "Arn"
+        ]
+      }
+    },
+    "EduSyncRepositoryUri": {
+      "Value": {
+        "Fn::GetAtt": [
+          "EduSyncRepository",
+          "RepositoryUri"
+        ]
+      }
+    }
+  }
+}

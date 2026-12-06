@@ -1,3 +1,4 @@
+import { nonPlatformSlugFilter } from "@/lib/platform-organization";
 import { db } from "@/lib/db";
 import { AdminPageHeader } from "@/components/admin/page-header";
 
@@ -16,7 +17,7 @@ export default async function HealthAdminPage() {
   }
 
   const [schools, users, sessions] = await Promise.all([
-    db.organization.count({ where: { active: true, slug: { not: "edusync-platform" } } }),
+    db.organization.count({ where: { active: true, slug: nonPlatformSlugFilter() } }),
     db.user.count({ where: { active: true } }),
     db.session.count(),
   ]);

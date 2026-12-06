@@ -1,4 +1,5 @@
 "use server";
+import { nonPlatformSlugFilter } from "@/lib/platform-organization";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -115,7 +116,7 @@ export async function openSupportViewAction(fd: FormData) {
   const organizationId = z.string().min(1).parse(String(fd.get("organizationId") ?? ""));
 
   const organization = await db.organization.findFirst({
-    where: { id: organizationId, slug: { not: "edusync-platform" } },
+    where: { id: organizationId, slug: nonPlatformSlugFilter() },
     select: { id: true, name: true },
   });
 

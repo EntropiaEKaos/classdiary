@@ -1,3 +1,4 @@
+import { isOnlineBillingDisabled } from "@/lib/production-mode";
 import { db } from "@/lib/db";
 
 export const REQUIRED_RETENTION_CATEGORIES = [
@@ -36,6 +37,7 @@ export function evaluateReleaseChecks(input: {
   lastRestoreDataVerified?: boolean | null;
   criticalIncidents: number;
   billingConfigured: boolean;
+  billingDisabled?: boolean;
   hasProviderSubscription: boolean;
   now?: Date;
 }): ReleaseReadinessCheck[] {
@@ -81,9 +83,10 @@ export function evaluateReleaseChecks(input: {
     },
     {
       code: "BILLING_READY",
-      ok: input.billingConfigured && input.hasProviderSubscription,
-      detail:
-        input.billingConfigured && input.hasProviderSubscription
+      ok: !input.billingDisabled && input.billingConfigured && input.hasProviderSubscription,
+      detail: input.billingDisabled
+        ? "Cobranças online desativadas. A certificação comercial permanece pendente."
+        : input.billingConfigured && input.hasProviderSubscription
           ? "Provider de billing configurado e assinatura externa vinculada."
           : "Billing ainda não está totalmente configurado/vinculado.",
     },
@@ -143,6 +146,7 @@ export async function getReleaseReadinessSnapshot(organizationId: string) {
     lastRestoreDataVerified: restore?.dataVerified,
     criticalIncidents,
     billingConfigured,
+    billingDisabled: isOnlineBillingDisabled(),
     hasProviderSubscription: Boolean(checkout?.providerSubscriptionId),
   });
 

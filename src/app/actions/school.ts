@@ -1,4 +1,6 @@
-"use server";import {redirect} from "next/navigation";import {revalidatePath} from "next/cache";import {z} from "zod";import {db} from "@/lib/db";import {requireUser} from "@/lib/auth";import {requireSchoolRole} from "@/lib/rbac";import type { Prisma } from "../../../generated/prisma/client";import {assertTrustedMutationOrigin} from "@/lib/security";import {withPlanCapacity} from "@/lib/plans";import {getPlatformSettings} from "@/lib/platform-settings";
+"use server";
+import { nonPlatformSlugFilter } from "@/lib/platform-organization";
+import {redirect} from "next/navigation";import {revalidatePath} from "next/cache";import {z} from "zod";import {db} from "@/lib/db";import {requireUser} from "@/lib/auth";import {requireSchoolRole} from "@/lib/rbac";import type { Prisma } from "../../../generated/prisma/client";import {assertTrustedMutationOrigin} from "@/lib/security";import {withPlanCapacity} from "@/lib/plans";import {getPlatformSettings} from "@/lib/platform-settings";
 export async function createSchoolAction(fd:FormData){
   await assertTrustedMutationOrigin();
   const u=await requireUser();
@@ -19,7 +21,7 @@ export async function createSchoolAction(fd:FormData){
   });
 
   const alreadyOwnsSchool=await db.membership.findFirst({
-    where:{userId:u.id,role:"SCHOOL_ADMIN",organization:{slug:{not:"edusync-platform"}}}
+    where:{userId:u.id,role:"SCHOOL_ADMIN",organization:{slug:nonPlatformSlugFilter()}}
   });
   if(alreadyOwnsSchool) redirect("/dashboard");
 

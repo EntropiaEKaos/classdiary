@@ -1,3 +1,4 @@
+import { nonPlatformSlugFilter } from "@/lib/platform-organization";
 import Link from "next/link";
 import {
   Activity,
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function SuperAdminPage() {
   const [schools, totalUsers, totalStudents, activeTrials, activeSubscriptions, settings] =
     await Promise.all([
-      db.organization.count({ where: { slug: { not: "edusync-platform" } } }),
+      db.organization.count({ where: { slug: nonPlatformSlugFilter() } }),
       db.user.count(),
       db.student.count(),
       db.subscription.count({ where: { status: "TRIAL" } }),

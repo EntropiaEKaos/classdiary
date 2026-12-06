@@ -1,3 +1,4 @@
+import { assertOnlineBillingEnabled } from "@/lib/production-mode";
 import {
   getBillingProvider,
   type BillingProvider,
@@ -9,6 +10,7 @@ export async function reconcileBillingSubscription(
   organizationId: string,
   providerOverride?: BillingProvider,
 ) {
+  assertOnlineBillingEnabled();
   const checkout = await db.billingCheckout.findFirst({
     where: {
       organizationId,

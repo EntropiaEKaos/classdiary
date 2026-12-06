@@ -1,4 +1,5 @@
 "use server";
+import { isPlatformOrganizationSlug } from "@/lib/platform-organization";
 
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
@@ -38,7 +39,7 @@ export async function createPublicEnrollmentLeadAction(fd: FormData) {
   const org = await db.organization.findFirst({
     where: { slug: p.organizationSlug, active: true },
   });
-  if (!org || org.slug === "classdiary-platform") {
+  if (!org || isPlatformOrganizationSlug(org.slug)) {
     throw new Error("Escola inválida.");
   }
 
