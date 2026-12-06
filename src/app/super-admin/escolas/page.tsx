@@ -1,3 +1,4 @@
+import { nonPlatformSlugFilter } from "@/lib/platform-organization";
 import { toggleOrganizationAction, updateSubscriptionAction } from "@/app/actions/billing";
 import { openSupportViewAction } from "@/app/actions/platform-admin";
 import { db } from "@/lib/db";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function SchoolsAdminPage() {
   const organizations = await db.organization.findMany({
-    where: { slug: { not: "edusync-platform" } },
+    where: { slug: nonPlatformSlugFilter() },
     include: {
       subscription: true,
       memberships: { where: { user: { active: true } }, select: { userId: true } },

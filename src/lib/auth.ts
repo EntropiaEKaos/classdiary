@@ -1,3 +1,4 @@
+import { isPlatformOrganizationSlug, nonPlatformSlugFilter } from "@/lib/platform-organization";
 import { createHash, randomBytes } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -6,7 +7,6 @@ import { db } from "@/lib/db";
 const COOKIE = "classdiary_session";
 const SESSION_MS = 7 * 86_400_000;
 const MAX_ACTIVE_SESSIONS = 5;
-const PLATFORM_SLUG = "edusync-platform";
 
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
@@ -72,7 +72,7 @@ export async function createSession(userId: string) {
       userId,
       organization: {
         active: true,
-        slug: { not: PLATFORM_SLUG },
+        slug: nonPlatformSlugFilter(),
       },
     },
     orderBy: { createdAt: "asc" },
@@ -130,7 +130,7 @@ export async function activeOrganization() {
   const allowed = session.user.memberships.filter(
     (membership) =>
       membership.organization.active &&
-      membership.organization.slug !== PLATFORM_SLUG,
+      !isPlatformOrganizationSlug(membership.organization.slug),
   );
 
   if (!allowed.length) return null;
@@ -151,7 +151,7 @@ export async function setActiveOrganization(organizationId: string) {
     (membership) =>
       membership.organizationId === organizationId &&
       membership.organization.active &&
-      membership.organization.slug !== PLATFORM_SLUG,
+      !isPlatformOrganizationSlug(membership.organization.slug),
   );
 
   if (!allowed) {

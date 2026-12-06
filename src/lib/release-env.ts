@@ -1,3 +1,4 @@
+import { isBootstrapDisabled, isOnlineBillingDisabled } from "./production-mode";
 export type ReleaseEnvironmentCheck = {
   code: string;
   ok: boolean;
@@ -24,18 +25,24 @@ export function evaluateProductionEnvironment(
   }
 
   const bootstrap = env.ADMIN_BOOTSTRAP_TOKEN?.trim() || "";
-  const bootstrapOk =
-    bootstrap.length >= 32 &&
-    !/replace-with|changeme|example|default/i.test(bootstrap);
+  const bootstrapDisabled = isBootstrapDisabled(env);
+  const bootstrapOk = bootstrapDisabled
+    ? !bootstrap
+    : bootstrap.length >= 32 && !/replace-with|changeme|example|default/i.test(bootstrap);
 
   const billingProvider = env.BILLING_PROVIDER?.trim().toLowerCase();
-  const billingOk =
+  const billingDisabled = isOnlineBillingDisabled(env);
+  const disabledBillingSafe = billingDisabled &&
+    !env.MERCADO_PAGO_ACCESS_TOKEN?.trim() &&
+    !env.MERCADO_PAGO_WEBHOOK_SECRET?.trim();
+  const billingConfigured =
     billingProvider === "mercado_pago" &&
     Boolean(env.MERCADO_PAGO_ACCESS_TOKEN?.trim()) &&
     Boolean(env.MERCADO_PAGO_WEBHOOK_SECRET?.trim()) &&
     positiveMoney(env.MERCADO_PAGO_PRICE_STARTER_BRL) &&
     positiveMoney(env.MERCADO_PAGO_PRICE_PRO_BRL) &&
     positiveMoney(env.MERCADO_PAGO_PRICE_ENTERPRISE_BRL);
+  const billingOk = disabledBillingSafe || billingConfigured;
 
   const databaseUrl = env.DATABASE_URL?.trim() || "";
   const databaseOk =
@@ -65,16 +72,16 @@ export function evaluateProductionEnvironment(
     {
       code: "ADMIN_BOOTSTRAP_TOKEN",
       ok: bootstrapOk,
-      detail: bootstrapOk
-        ? "Token de bootstrap forte configurado."
-        : "ADMIN_BOOTSTRAP_TOKEN deve ter pelo menos 32 caracteres e não usar valor padrão.",
+      detail: bootstrapDisabled
+        ? (bootstrapOk ? "Bootstrap explicitamente desativado." : "Remova o token quando o bootstrap estiver desativado.")
+        : (bootstrapOk ? "Token de bootstrap forte configurado." : "ADMIN_BOOTSTRAP_TOKEN deve ter pelo menos 32 caracteres e não usar valor padrão."),
     },
     {
       code: "BILLING",
       ok: billingOk,
-      detail: billingOk
-        ? "Mercado Pago e preços dos planos configurados."
-        : "Billing Mercado Pago incompleto ou com preço inválido.",
+      detail: billingDisabled
+        ? (disabledBillingSafe ? "Cobranças online explicitamente desativadas; gateway não certificado." : "Remova as credenciais do gateway quando as cobranças estiverem desativadas.")
+        : (billingConfigured ? "Mercado Pago e preços dos planos configurados." : "Billing Mercado Pago incompleto ou com preço inválido."),
     },
     {
       code: "SEED_CREDENTIALS",

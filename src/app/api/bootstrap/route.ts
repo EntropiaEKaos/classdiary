@@ -1,3 +1,5 @@
+import { PLATFORM_SLUG, PLATFORM_SLUGS } from "@/lib/platform-organization";
+import { isBootstrapDisabled } from "@/lib/production-mode";
 import { timingSafeEqual } from "node:crypto";
 import { hash } from "bcryptjs";
 import { NextResponse } from "next/server";
@@ -37,7 +39,7 @@ function trustedOrigin(req: Request) {
 export async function POST(req: Request) {
   const secret = process.env.ADMIN_BOOTSTRAP_TOKEN;
 
-  if (!secret) {
+  if (isBootstrapDisabled() || !secret) {
     return NextResponse.json(
       { error: "Bootstrap desabilitado" },
       { status: 503 },
@@ -73,16 +75,16 @@ export async function POST(req: Request) {
         throw new Error("BOOTSTRAP_ALREADY_DONE");
       }
 
-      const existingPlatform = await tx.organization.findUnique({
-        where: { slug: "classdiary-platform" },
+      const existingPlatform = await tx.organization.findFirst({
+        where: { slug: { in: [...PLATFORM_SLUGS] } },
       });
 
       const org =
         existingPlatform ??
         (await tx.organization.create({
           data: {
-            name: "ClassDiary Platform",
-            slug: "classdiary-platform",
+            name: "EduSync Platform",
+            slug: PLATFORM_SLUG,
             active: true,
             subscription: {
               create: {

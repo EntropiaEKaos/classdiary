@@ -1,3 +1,4 @@
+import { isPlatformOrganizationSlug } from "@/lib/platform-organization";
 import Link from "next/link";
 import { switchOrganizationAction } from "@/app/actions/tenant";
 import { logoutAction } from "@/app/actions/auth";
@@ -20,7 +21,7 @@ export default async function Layout({ children }: { children: React.ReactNode }
     .filter(
       (membership) =>
         membership.organization.active &&
-        membership.organization.slug !== "classdiary-platform",
+        !isPlatformOrganizationSlug(membership.organization.slug),
     )
     .map((membership) => membership.organization)
     .filter(

@@ -1,3 +1,4 @@
+import { assertOnlineBillingEnabled } from "@/lib/production-mode";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import {
@@ -18,6 +19,8 @@ export type CreateSaasCheckoutInput = {
 };
 
 export async function createSaasCheckout(input: CreateSaasCheckoutInput) {
+  // Never create a ledger row or return a previously stored checkout URL in disabled mode.
+  assertOnlineBillingEnabled();
   const limits = PLAN_CATALOG[input.plan];
   if (input.seats < 1) throw new Error("Quantidade de usuários inválida.");
   if (limits.maxSeats !== null && input.seats > limits.maxSeats) {

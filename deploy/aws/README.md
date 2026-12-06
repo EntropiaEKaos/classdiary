@@ -17,7 +17,7 @@ curl -fsS 'http://127.0.0.1:3003/api/health/live'
 ```
 
 Use the loopback-only port behind a TLS reverse proxy. Check database readiness separately at /api/health/ready.
-This repository has no committed npm lockfile; the candidate uses the existing CI install strategy. Generate and review the lockfile before production and switch to npm ci.
+The committed npm lockfile is recovered from the previously tested AWS candidate; Docker builds use npm ci to preserve that dependency set.
 
 ## AWS rollout gates
 
@@ -29,3 +29,19 @@ This repository has no committed npm lockfile; the candidate uses the existing C
 - This workflow verifies candidate image build/startup only; existing project CI is still required.
 
 Preserve Prisma 7 generated client and existing PostgreSQL. Run npm run release:env and review npm run db:migrate:status. Only run npm run db:migrate:deploy after migration approval and backup. Never seed production at deploy. Validate tenant/role isolation, school records, documents and payment workflows.
+
+## Existing production: school-only operating mode
+
+For an existing production database containing its administrators, set
+`ADMIN_BOOTSTRAP_DISABLED=true` and omit `ADMIN_BOOTSTRAP_TOKEN`. If online
+billing has not been configured, explicitly set `BILLING_PROVIDER=disabled`
+and omit the Mercado Pago credentials. Checkout, reconciliation and external
+webhooks reject requests without writing billing records. School functions
+remain available; commercial readiness is **not** certified. Manual school
+financial records are not online gateway transactions.
+
+Both platform organization slugs are reserved, which preserves tenant
+isolation before and after the pending rebrand migrations. Do not seed the
+existing database or reset migrations. Verify a restorable backup and approved
+migration history before applying the rebrand. Use the real gateway only
+after separate configuration and testing; never substitute dummy credentials.

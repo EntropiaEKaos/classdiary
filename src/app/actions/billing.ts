@@ -1,4 +1,5 @@
 "use server";
+import { isPlatformOrganizationSlug, nonPlatformSlugFilter } from "@/lib/platform-organization";
 import {revalidatePath} from "next/cache";
 import {z} from "zod";
 import {db} from "@/lib/db";
@@ -22,7 +23,7 @@ export async function updateSubscriptionAction(fd:FormData){
   });
 
   const org=await db.organization.findFirst({
-    where:{id:p.organizationId,slug:{not:"classdiary-platform"}}
+    where:{id:p.organizationId,slug:nonPlatformSlugFilter()}
   });
   if(!org) throw new Error("Organização inválida");
 
@@ -43,7 +44,7 @@ export async function toggleOrganizationAction(fd:FormData){
   const user=await requirePlatformOwner();
   const organizationId=z.string().min(1).parse(String(fd.get("organizationId")??""));
   const org=await db.organization.findUnique({where:{id:organizationId}});
-  if(!org||org.slug==="classdiary-platform") throw new Error("Organização inválida");
+  if(!org||isPlatformOrganizationSlug(org.slug)) throw new Error("Organização inválida");
   await db.organization.update({where:{id:organizationId},data:{active:!org.active}});
   await db.auditLog.create({data:{userId:user.id,organizationId,action:org.active?"BLOCK":"UNBLOCK",entity:"Organization",entityId:organizationId}});
   revalidatePath("/super-admin");

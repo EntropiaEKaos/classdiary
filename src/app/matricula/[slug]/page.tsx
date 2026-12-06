@@ -1,3 +1,4 @@
+import { isPlatformOrganizationSlug } from "@/lib/platform-organization";
 import { createPublicEnrollmentLeadAction } from "@/app/actions/enrollment-finance";
 import { db } from "@/lib/db";
 import { notFound } from "next/navigation";
@@ -7,7 +8,7 @@ export const dynamic = "force-dynamic";
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const org = await db.organization.findFirst({ where: { slug, active: true } });
-  if (!org || org.slug === "classdiary-platform") notFound();
+  if (!org || isPlatformOrganizationSlug(org.slug)) notFound();
 
   return (
     <main className="auth-page">

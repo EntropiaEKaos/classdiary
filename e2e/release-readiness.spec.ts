@@ -41,3 +41,19 @@ test("release gate blocks stale backup and critical incident", async () => {
   expect(checks.find((check) => check.code === "NO_CRITICAL_INCIDENTS")?.ok).toBe(false);
   expect(checks.every((check) => check.ok)).toBe(false);
 });
+
+test("disabled online billing never certifies commercial readiness", () => {
+  const checks = evaluateReleaseChecks({
+    retentionCategories: [...REQUIRED_RETENTION_CATEGORIES],
+    lastBackupStatus: "VERIFIED",
+    lastBackupAt: new Date(),
+    lastRestoreStatus: "SUCCESS",
+    lastRestoreAt: new Date(),
+    lastRestoreDataVerified: true,
+    criticalIncidents: 0,
+    billingConfigured: true,
+    billingDisabled: true,
+    hasProviderSubscription: true,
+  });
+  expect(checks.find((check) => check.code === "BILLING_READY")?.ok).toBe(false);
+});

@@ -1,3 +1,4 @@
+import { nonPlatformSlugFilter } from "@/lib/platform-organization";
 import { notFound } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { requirePlatformOwner } from "@/lib/auth";
@@ -15,7 +16,7 @@ export default async function SupportViewPage({
   const { id } = await params;
 
   const organization = await db.organization.findFirst({
-    where: { id, slug: { not: "edusync-platform" } },
+    where: { id, slug: nonPlatformSlugFilter() },
     include: {
       subscription: true,
       _count: {
