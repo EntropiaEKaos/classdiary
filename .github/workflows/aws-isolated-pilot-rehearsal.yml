@@ -1,0 +1,32 @@
+name: AWS isolated pilot rehearsal
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'deploy/aws/start-isolated-pilot.sh'
+      - '.github/workflows/aws-isolated-pilot-rehearsal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: isolated-pilot-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate isolated bootstrap syntax
+        run: bash -n deploy/aws/start-isolated-pilot.sh
+      - name: Rehearse all three apps with separate local PostgreSQL databases
+        run: sudo bash deploy/aws/start-isolated-pilot.sh --isolated-staging-only
+      - name: Report runtime status (no secret output)
+        if: always()
+        run: |
+          docker ps -a --filter label=org.entropia.aws-pilot --format 'table {{.Names}}\t{{.Status}}'
+          docker system df
+          free -h
+          df -h /

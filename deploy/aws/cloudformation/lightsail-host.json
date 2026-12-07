@@ -1,0 +1,153 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Isolated Ubuntu Lightsail staging host with Docker bootstrap and scoped admin ingress; no production services or DNS cutover.",
+  "Metadata": {
+    "AWSToolsMetrics": {
+      "AWSAgentToolkit": "aws-cloudformation@3"
+    },
+    "com.aws.cloudformation.Context": {
+      "arch": "Single Lightsail instance; workloads are managed separately as containers",
+      "must": [
+        "Do not connect production DBs or start schedulers during staging",
+        "Provision only after cost approval",
+        "Restrict SSH; app ports are loopback-only"
+      ],
+      "ref": [
+        {
+          "at": "deploy/aws/cloudformation/README.md",
+          "has": "cost and bootstrap checklist"
+        }
+      ]
+    }
+  },
+  "Parameters": {
+    "BundleId": {
+      "Type": "String",
+      "Default": "xlarge_3_1",
+      "AllowedValues": [
+        "large_3_1",
+        "xlarge_3_1"
+      ],
+      "Description": "Lightsail IPv4 Linux bundle: 8GB or 16GB RAM"
+    },
+    "AdminCidr": {
+      "Type": "String",
+      "AllowedPattern": "^$|^([0-9]{1,3}\\.){3}[0-9]{1,3}/32$",
+      "Description": "Optional trusted operator IPv4 /32; blank allows Lightsail browser SSH only",
+      "Default": ""
+    }
+  },
+  "Resources": {
+    "StagingHost": {
+      "Type": "AWS::Lightsail::Instance",
+      "Metadata": {
+        "com.aws.cloudformation.Context": {
+          "why": "Economical staging compute; bootstrap packages from Ubuntu repository",
+          "must": [
+            "Ubuntu 24.04 LTS",
+            "SSH only from Lightsail console alias and optional operator /32",
+            "No production secrets in user data",
+            "No databases hosted on this disposable staging instance"
+          ]
+        }
+      },
+      "Properties": {
+        "InstanceName": {
+          "Fn::Sub": "${AWS::StackName}-host"
+        },
+        "BlueprintId": "ubuntu_24_04",
+        "BundleId": {
+          "Ref": "BundleId"
+        },
+        "Networking": {
+          "Ports": [
+            {
+              "FromPort": 22,
+              "ToPort": 22,
+              "Protocol": "tcp",
+              "Cidrs": {
+                "Fn::If": [
+                  "HasAdminCidr",
+                  [
+                    {
+                      "Ref": "AdminCidr"
+                    }
+                  ],
+                  {
+                    "Ref": "AWS::NoValue"
+                  }
+                ]
+              },
+              "CidrListAliases": [
+                "lightsail-connect"
+              ],
+              "Ipv6Cidrs": []
+            }
+          ]
+        },
+        "Tags": [
+          {
+            "Key": "ManagedBy",
+            "Value": "CloudFormation"
+          },
+          {
+            "Key": "Environment",
+            "Value": "staging"
+          }
+        ],
+        "UserData": "#!/bin/bash\nset -euxo pipefail\nexport DEBIAN_FRONTEND=noninteractive\napt-get update\napt-get install -y --no-install-recommends docker.io docker-compose-v2 ca-certificates\nsystemctl enable --now docker\ninstall -d -m 0700 /opt/entropia/staging\nprintf 'bootstrap complete\\n' >/opt/entropia/staging/bootstrap.status\n"
+      }
+    },
+    "StaticAddress": {
+      "Type": "AWS::Lightsail::StaticIp",
+      "Metadata": {
+        "com.aws.cloudformation.Context": {
+          "why": "Stable address for restricted staging access",
+          "must": [
+            "Do not switch existing production DNS before readiness approval"
+          ]
+        }
+      },
+      "Properties": {
+        "StaticIpName": {
+          "Fn::Sub": "${AWS::StackName}-ip"
+        },
+        "AttachedTo": {
+          "Fn::Sub": "${AWS::StackName}-host"
+        }
+      },
+      "DependsOn": "StagingHost"
+    }
+  },
+  "Outputs": {
+    "InstanceName": {
+      "Value": {
+        "Fn::Sub": "${AWS::StackName}-host"
+      }
+    },
+    "StaticIpName": {
+      "Value": {
+        "Fn::Sub": "${AWS::StackName}-ip"
+      }
+    },
+    "Bundle": {
+      "Value": {
+        "Ref": "BundleId"
+      }
+    }
+  },
+  "Conditions": {
+    "HasAdminCidr": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "AdminCidr"
+            },
+            ""
+          ]
+        }
+      ]
+    }
+  }
+}

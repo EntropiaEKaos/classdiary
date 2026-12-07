@@ -1,3 +1,4 @@
+import { isOnlineBillingDisabled } from "@/lib/production-mode";
 import { reconcileSaasBillingAction } from "@/app/actions/subscription-checkout";
 import { requireSchoolRole } from "@/lib/rbac";
 import { getOrganizationPlanUsage } from "@/lib/plans";
@@ -20,6 +21,7 @@ export default async function PlanPage() {
       take: 5,
     }),
   ]);
+  const billingDisabled = isOnlineBillingDisabled();
   const subscription = snapshot.subscription;
   const lifecycle = subscription
     ? subscriptionAccessState(subscription)
@@ -69,10 +71,11 @@ export default async function PlanPage() {
       <section className="table-card" style={{ marginTop: 20 }}>
         <h3>Checkout da assinatura</h3>
         <p className="muted">
-          A base de checkout já está preparada com auditoria e idempotência. A ativação
-          online ficará disponível quando um gateway de cobrança for configurado.
+          {billingDisabled
+            ? "Cobranças online temporariamente desativadas. Seus dados e o histórico de assinatura permanecem disponíveis."
+            : "A base de checkout está preparada com auditoria e idempotência. A ativação online ficará disponível quando um gateway de cobrança for configurado."}
         </p>
-        {checkouts.some((checkout) => checkout.providerSubscriptionId) ? (
+        {!billingDisabled && checkouts.some((checkout) => checkout.providerSubscriptionId) ? (
           <form action={reconcileSaasBillingAction} style={{ marginBottom: 16 }}>
             <button className="btn btn-light">Reconciliar cobrança</button>
           </form>

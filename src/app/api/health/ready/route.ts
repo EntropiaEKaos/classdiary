@@ -1,3 +1,4 @@
+import { nonPlatformSlugFilter } from "@/lib/platform-organization";
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 
@@ -13,7 +14,7 @@ export async function GET() {
       db.organization.count({
         where: {
           active: true,
-          slug: { not: "classdiary-platform" },
+          slug: nonPlatformSlugFilter(),
         },
       }),
       db.schoolYear.count({
@@ -21,7 +22,7 @@ export async function GET() {
           active: true,
           organization: {
             active: true,
-            slug: { not: "classdiary-platform" },
+            slug: nonPlatformSlugFilter(),
           },
         },
       }),

@@ -38,3 +38,29 @@ test("production environment gate rejects local and default credentials", async 
     checks.find((check) => check.code === "SEED_CREDENTIALS")?.ok,
   ).toBe(false);
 });
+
+test("school-only production accepts explicit disabled billing and bootstrap", () => {
+  const checks = evaluateProductionEnvironment({
+    DATABASE_URL: validEnv.DATABASE_URL,
+    APP_URL: validEnv.APP_URL,
+    BILLING_PROVIDER: "disabled",
+    ADMIN_BOOTSTRAP_DISABLED: "true",
+  });
+  expect(checks.every((check) => check.ok)).toBe(true);
+});
+
+test("disabled mode rejects residual secrets and implicit missing configuration", () => {
+  const checks = evaluateProductionEnvironment({
+    ...validEnv,
+    BILLING_PROVIDER: "disabled",
+    ADMIN_BOOTSTRAP_DISABLED: "true",
+  });
+  expect(checks.find((check) => check.code === "BILLING")?.ok).toBe(false);
+  expect(checks.find((check) => check.code === "ADMIN_BOOTSTRAP_TOKEN")?.ok).toBe(false);
+  const missing = evaluateProductionEnvironment({
+    DATABASE_URL: validEnv.DATABASE_URL,
+    APP_URL: validEnv.APP_URL,
+  });
+  expect(missing.find((check) => check.code === "BILLING")?.ok).toBe(false);
+  expect(missing.find((check) => check.code === "ADMIN_BOOTSTRAP_TOKEN")?.ok).toBe(false);
+});
